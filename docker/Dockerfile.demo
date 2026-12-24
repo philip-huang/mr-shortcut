@@ -1,0 +1,50 @@
+# Headless replication image for mr-shortcut (IROS 2025, multi-robot-arm shortcutting).
+#
+# The upstream docker/Dockerfile builds a dependencies-only desktop image; this one also compiles the
+# repository, has no GUI, and adds an independent checker (docker/check_pkg) and scripts (docker/scripts).
+#
+# Build, from the repository root:
+#   docker build -f docker/Dockerfile.demo -t mr-shortcut:demo .
+#
+# Demo (a few minutes): plans RRT-Connect trajectories for two Panda arms with the authors' node, shortens
+# them with the 8 methods of the paper, and checks end points, collisions and duration:
+#   docker run --rm mr-shortcut:demo
+#
+# Benchmark (needs an idle CPU: the methods have a wall-clock budget). OUT keeps trajectories and CSVs:
+#   mkdir -p OUT && docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/OUT:/ws/src/mr-shortcut/mr-shortcut/outputs" \
+#     mr-shortcut:demo python3 /opt/demo/bench.py --help
+#
+# docker/CATKIN_IGNORE keeps docker/check_pkg out of a normal catkin build of the repository.
+FROM ros:noetic-ros-base-focal
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential python3-catkin-tools python3-pip \
+      ros-noetic-moveit ros-noetic-moveit-visual-tools ros-noetic-rviz-visual-tools \
+      ros-noetic-tf2-geometry-msgs ros-noetic-xacro ros-noetic-joint-state-publisher \
+      ros-noetic-robot-state-publisher ros-noetic-moveit-resources-panda-description \
+    && rm -rf /var/lib/apt/lists/*
+
+# pandas and numpy as upstream; matplotlib and fire are needed by the authors' scripts/plot.py
+RUN pip3 install --no-cache-dir numpy==1.24.4 pandas==2.0.3 matplotlib==3.7.5 fire==0.6.0
+
+RUN useradd --create-home --uid 1000 demo && mkdir -p /ws/src/mr-shortcut /opt/demo && chown -R demo:demo /ws
+
+COPY --chown=demo:demo envs /ws/src/mr-shortcut/envs
+COPY --chown=demo:demo mr-shortcut /ws/src/mr-shortcut/mr-shortcut
+COPY --chown=demo:demo docker/check_pkg /ws/src/check_pkg
+
+USER demo
+WORKDIR /ws
+RUN . /opt/ros/noetic/setup.sh \
+    && catkin init && catkin config --cmake-args -DCMAKE_BUILD_TYPE=Release \
+    && catkin build --no-status -j2 -p1 \
+    && mkdir -p /ws/src/mr-shortcut/mr-shortcut/outputs \
+    && chmod -R a+rwX /ws/src/mr-shortcut/mr-shortcut/outputs /ws/src/mr-shortcut/mr-shortcut/scripts
+
+COPY docker/scripts /opt/demo
+
+# HOME and ROS_HOME are world-writable so that the image also runs with --user "$(id -u):$(id -g)"
+ENV HOME=/tmp ROS_HOME=/tmp/.ros MPLBACKEND=Agg ROSCONSOLE_STDOUT_LINE_BUFFERED=1 OMP_NUM_THREADS=1
+
+ENTRYPOINT ["/opt/demo/entrypoint.sh"]
+CMD ["/opt/demo/run_demo.sh"]
