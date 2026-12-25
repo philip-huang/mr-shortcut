@@ -1,0 +1,26 @@
+<?xml version="1.0"?>
+<!-- Loads one robot model (no move_group) and runs the checker on a folder of saved plans. -->
+<launch>
+  <arg name="moveit_config" />
+  <arg name="num_robots" />
+  <arg name="group" default="panda_multi_arm" />
+  <arg name="plan_dir" />
+  <arg name="out_csv" />
+  <arg name="shortcut_time" default="1.0" />
+  <arg name="max_plans" default="0" />
+  <!-- SRDF state of the grippers, as in the "initial" list of fake_controllers.yaml; empty: closed -->
+  <arg name="hand_state" default="" />
+
+  <include file="$(eval find(moveit_config) + '/launch/planning_context.launch')">
+    <arg name="load_robot_description" value="true" />
+  </include>
+  <node name="check_shortcuts" pkg="mr_shortcut_check" type="check_shortcuts" output="screen" required="true">
+    <param name="num_robots" value="$(arg num_robots)" />
+    <param name="group" value="$(arg group)" />
+    <param name="plan_dir" value="$(arg plan_dir)" />
+    <param name="out_csv" value="$(arg out_csv)" />
+    <param name="shortcut_time" value="$(arg shortcut_time)" />
+    <param name="max_plans" value="$(arg max_plans)" />
+    <param name="hand_state" value="$(arg hand_state)" />
+  </node>
+</launch>
